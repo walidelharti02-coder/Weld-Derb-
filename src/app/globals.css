@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root {
+  --wd-red: #c8102e;
+  --wd-green: #006233;
+  --wd-gold: #f2b705;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #0b0906;
+  color: #fff;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
+}
+
+button {
+  cursor: pointer;
+}
+
+@keyframes wd-flash {
+  0%,
+  100% {
+    box-shadow: inset 0 0 70px 0 rgba(255, 20, 40, 0.35);
+  }
+  50% {
+    box-shadow: inset 0 0 70px 0 rgba(30, 70, 255, 0.35);
+  }
+}
+.wd-police-flash {
+  animation: wd-flash 0.6s steps(2) infinite;
+}
+
+@keyframes wd-star {
+  0%,
+  100% {
+    color: #f2b705;
+    text-shadow: 0 0 8px #f2b705;
+  }
+  50% {
+    color: #ff3b3b;
+    text-shadow: 0 0 10px #ff3b3b;
+  }
+}
+.wd-star-on {
+  animation: wd-star 0.8s infinite;
+}
+
+@keyframes wd-toast {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.wd-toast {
+  animation: wd-toast 0.25s ease-out;
+}
+
+@keyframes wd-zellige {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 120px 120px;
+  }
+}
+.wd-zellige-bg {
+  background-color: #120d08;
+  background-image:
+    radial-gradient(circle at 25% 25%, rgba(31, 122, 90, 0.35) 0 12%, transparent 13%),
+    radial-gradient(circle at 75% 75%, rgba(200, 16, 46, 0.3) 0 12%, transparent 13%),
+    conic-gradient(from 45deg, rgba(242, 183, 5, 0.12) 0 25%, transparent 0 50%, rgba(242, 183, 5, 0.12) 0 75%, transparent 0);
+  background-size: 60px 60px;
+  animation: wd-zellige 18s linear infinite;
+}
