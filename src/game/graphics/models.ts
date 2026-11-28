@@ -19,6 +19,24 @@ export function acquireModel(path: string, ready: (scene: THREE.Group, size: THR
         if (!material) {
           material = new THREE.MeshPhysicalMaterial({ map: original.map, color: original.color,
             roughness: 0.46, clearcoat: path.includes("/vehicles/") ? 0.85 : 0.1, clearcoatRoughness: 0.24 });
+          const building = path.match(/building-([a-n])\.glb$/);
+          if (building) {
+            const plaster = ["#e2a05c", "#d57c60", "#eed4aa", "#fff3de"];
+            material.color.set(plaster[(building[1].charCodeAt(0) - 97) % plaster.length]);
+          }
+          if (path.includes("/vehicles/")) {
+            const taxi = path.endsWith("/taxi.glb");
+            material.customProgramCacheKey = () => taxi ? "taxi-palette" : "traffic-palette";
+            material.onBeforeCompile = shader => {
+              // Glass occupies the blue-white strip in the Kenney vehicle atlas.
+              shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+                #include <map_fragment>
+                bool glass = diffuseColor.b > 0.98 && diffuseColor.b > diffuseColor.g && diffuseColor.g > diffuseColor.r;
+                if (glass) diffuseColor.rgb = vec3(0.008, 0.015, 0.021);
+                ${taxi ? "if (diffuseColor.r > 0.3 && diffuseColor.g > diffuseColor.b * 1.6 && diffuseColor.r > diffuseColor.g) diffuseColor.rgb = vec3(0.578,0.013,0.013);" : ""}
+              `).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (glass) roughnessFactor = 0.08;");
+            };
+          }
           materials.set(original, material);
         }
         node.material = material;

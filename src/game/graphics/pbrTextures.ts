@@ -793,12 +793,12 @@ export function createTaxiSign(): { map: THREE.CanvasTexture; emissive: THREE.Ca
   const H = 64;
   const col = canvas(W, H);
   const emi = canvas(W, H);
-  col.g.fillStyle = "#f3eee0";
+  col.g.fillStyle = "#52341e";
   col.g.fillRect(0, 0, W, H);
   emi.g.fillStyle = "#000";
   emi.g.fillRect(0, 0, W, H);
   for (const [g, c] of [
-    [col.g, "#b8121f"],
+    [col.g, "#fff0c5"],
     [emi.g, "#ffd27a"],
   ] as [Ctx, string][]) {
     g.fillStyle = c;

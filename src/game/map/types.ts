@@ -133,6 +133,7 @@ export interface GameMap {
   buildings: Building[];
   landmarks: Landmark[];
   sea: Vec2[] | null;
+  cornicheShore: Vec2[];
   bounds: Bounds;
   spawn: { p: Vec2; heading: number };
   graph: RoadGraph;

@@ -594,8 +594,34 @@ export function processMap(cityId: CityId, base: RawMapData, osm: RawMapData | n
   const proj = makeProjector(city.origin);
   const rng = makeRng(hashString(cityId));
 
-  const sea = base.sea ? base.sea.map(proj.toLocal) : null;
+  let sea = base.sea ? base.sea.map(proj.toLocal) : null;
+  // Follow the Atlantic side of the westbound Corniche. Use the same
+  // shoreline for rendering, exclusions, collisions and the minimap.
+  const boulevard = cityId === "casablanca" && base.roads.find(r => r.name === "Boulevard de la Corniche");
+  const cornicheShore: Vec2[] = [];
+  if (boulevard && sea) {
+    const line = boulevard.pts.map(proj.toLocal).reverse();
+    const offset = ROAD_WIDTH[boulevard.kind] / 2 + 18;
+    line.forEach((p, i) => {
+      const a = line[Math.max(0, i - 1)], b = line[Math.min(i + 1, line.length - 1)];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      cornicheShore.push({ x: p.x - dz * offset / len, z: p.z + dx * offset / len });
+    });
+    const eastEnd = sea.findIndex(p => p.x <= cornicheShore[0].x);
+    const west = cornicheShore[cornicheShore.length - 1];
+    const offshoreZ = west.z - 12000;
+    sea = [...sea.slice(0, eastEnd), ...cornicheShore,
+      { x: west.x - 10000, z: west.z }, { x: west.x - 10000, z: offshoreZ },
+      { x: sea[0].x, z: offshoreZ }, sea[0]];
+
+  }
   const landmarks: Landmark[] = base.landmarks.map((l) => ({ ...l, p: proj.toLocal(l.pos) }));
+  const mosque = landmarks.find(l => l.kind === "hassan2");
+  if (mosque && cornicheShore.length) {
+    const headland = proj.toLocal([-7.6685, 33.6015]);
+    mosque.p = { x: headland.x - 115, z: headland.z - 110 };
+  }
   const ctx: ProcContext = {
     rng,
     sea,
@@ -646,7 +672,7 @@ export function processMap(cityId: CityId, base: RawMapData, osm: RawMapData | n
       if (pts.length < 3) continue;
       const obb = computeOBB(pts);
       if (obb.hx < 1 || obb.hz < 1 || obb.hx > 120 || obb.hz > 120) continue;
-      if (ctx.exclusions.some((e) => Math.hypot(e.p.x - obb.cx, e.p.z - obb.cz) < e.r * 0.8)) continue;
+      if ((sea && pointInPolygon(obb.cx, obb.cz, sea)) || ctx.exclusions.some((e) => Math.hypot(e.p.x - obb.cx, e.p.z - obb.cz) < e.r * 0.8)) continue;
       osmBuildings.push({
         pts,
         height: rb.levels * FLOOR_H + 0.6,
@@ -716,7 +742,7 @@ export function processMap(cityId: CityId, base: RawMapData, osm: RawMapData | n
   const c2 = proj.toLocal([bb.e, bb.s]);
   const bounds: Bounds = { minX: c1.x, maxX: c2.x, minZ: c1.z, maxZ: c2.z };
 
-  return { cityId, source, roads, buildings, landmarks, sea, bounds, spawn, graph, pois };
+  return { cityId, source, roads, buildings, landmarks, sea, cornicheShore, bounds, spawn, graph, pois };
 }
 
 // ------------------------------------------------------------ Overpass OSM

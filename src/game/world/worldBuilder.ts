@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import type { QualityProfile, TimeOfDay } from "../graphics/lighting";
+import { addSidewalkCafes } from "./cafes";
 import { createOcean } from "../graphics/ocean";
 import { acquireModel } from "../graphics/models";
 import { TOD } from "../graphics/lighting";
@@ -325,10 +326,10 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
     });
   }
 
-  if (map.cityId === "casablanca" && map.sea) {
-    const shore = map.sea.slice(10, 18);
+  if (map.cornicheShore.length > 1) {
+    const shore = map.cornicheShore;
     const sand = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
-    ribbon(sand, shore, 3, -42, 0.15, 12);
+    ribbon(sand, shore, 1.5, -15, 0.15, 12);
     group.add(new THREE.Mesh(tr.g(ribbonGeometry(sand)), tr.m(new THREE.MeshStandardMaterial({ color: "#e9cf99", roughness: 0.94 }))));
     const wall = new THREE.InstancedMesh(tr.g(new THREE.BoxGeometry()), tr.m(new THREE.MeshStandardMaterial({ color: "#e2dbc7" })), shore.length - 1);
     const transform = new THREE.Object3D();
@@ -336,7 +337,7 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
       const start = shore[index];
       const dx = end.x - start.x, dz = end.z - start.z;
       const len = Math.hypot(dx, dz);
-      transform.position.set((start.x + end.x) / 2 + 42 * dz / len, 0.6, (start.z + end.z) / 2 - 42 * dx / len);
+      transform.position.set((start.x + end.x) / 2 + 15 * dz / len, 0.6, (start.z + end.z) / 2 - 15 * dx / len);
       transform.rotation.y = -Math.atan2(dz, dx);
       transform.scale.set(len, 1.2, 0.8);
       transform.updateMatrix();
@@ -444,10 +445,20 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
     group.add(mesh);
   }
 
+  addSidewalkCafes(group, tr, map.roads, map.spawn.p);
+
   // ---------------------------------------------------------- landmarks
   const landmarkDetails: { group: THREE.Group; radius: number }[] = [];
   for (const l of map.landmarks) {
     const lb = buildLandmark(l, lib, tr);
+    if (l.kind === "hassan2") {
+      lb.group.scale.y = 1.4;
+      lb.group.position.y = 0.4;
+      // Raise the marble esplanade above the water on its coastal promontory.
+      const terrace = new THREE.Mesh(tr.g(new THREE.BoxGeometry(315, 2, 390)), tr.m(new THREE.MeshStandardMaterial({ color: "#d8bd90" })));
+      terrace.position.set(-25, -1.04, 25);
+      lb.group.add(terrace);
+    }
     group.add(lb.group);
     landmarkDetails.push({ group: lb.group, radius: l.kind === "hassan2" || l.kind === "twin" ? 5500 : l.kind === "market" ? 750 : 1800 });
     lb.boxes.forEach((o) => collision.addBox(o));

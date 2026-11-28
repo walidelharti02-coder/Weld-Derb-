@@ -68,7 +68,7 @@ export const CITIES: Record<CityId, CityDef> = {
     origin: { lat: 33.594, lon: -7.645 },
     bbox: { s: 33.566, w: -7.7, n: 33.615, e: -7.596 },
     osmFocus: box(33.6045, -7.6345, 650),
-    spawn: { pos: [-7.68, 33.5946], lookAt: [-7.6745, 33.5968] },
+    spawn: { pos: [-7.658, 33.6063], lookAt: [-7.6602, 33.6048] },
     palette: [0.62, 0.3, 0.08],
     districts: [
       { id: "ain-diab", name: "Aïn Diab", nameAr: "عين الدياب", lat: 33.5895, lon: -7.6795, radius: 560, gridAngle: 24, spacing: 85, style: "villa", levels: [2, 4] },

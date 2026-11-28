@@ -373,7 +373,9 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
     // door seams
     pb.box(s.black, W + 0.012, lowerH * 0.8, 0.015, 0, sill + lowerH / 2, cabZ + 0.05);
     if (isTaxi) {
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.24).translate(0, cy + cabH / 2 + 0.17, cabZ), s.taxiSign);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.31, 0.34), s.taxiSign);
+      sign.name = "roof-sign";
+      sign.position.set(0, cy + cabH / 2 + 0.17, cabZ);
       sign.castShadow = castShadow;
       body.add(sign);
       geos.push(sign.geometry);
@@ -412,12 +414,18 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
 
   geos.push(...pb.build(body, castShadow));
   body.add(headlightAnchor);
-  let tint: THREE.MeshPhysicalMaterial | undefined;
+
   let release: (() => void) | undefined;
   if (type === "taxi" || type === "police" || type === "sedan") {
     release = acquireModel(`/models/vehicles/${opts.asset ?? type}.glb`, (model, size) => {
       model.scale.setScalar((type === "taxi" ? 3.85 : 4.6) / size.z);
       body.children.forEach(child => { child.visible = child === headlightAnchor || (child instanceof THREE.Mesh && beaconMats?.includes(child.material)) === true; });
+      const sign = body.getObjectByName("roof-sign");
+      if (sign) {
+        // Cover the imported, quarter-turned lightbox with its lettered faces.
+        sign.visible = true;
+        sign.position.set(0, 1.40 * model.scale.y, -0.18 * model.scale.z);
+      }
       wheels.forEach(wheel => { wheel.pivot.visible = false; });
       wheels.length = 0;
       const nodes: THREE.Object3D[] = [];
@@ -425,15 +433,6 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
       nodes.forEach(node => {
         if (!(node instanceof THREE.Mesh)) return;
         node.castShadow = castShadow;
-        if (type === "taxi" && node.name === "body") {
-          tint = (node.material as THREE.MeshPhysicalMaterial).clone();
-          // Repaint yellow taxi enamel while preserving windows and trim in the atlas.
-          tint.onBeforeCompile = shader => {
-            shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>",
-              "#include <map_fragment>\nif(diffuseColor.r > 0.3 && diffuseColor.g > diffuseColor.b * 1.6 && diffuseColor.r > diffuseColor.g) diffuseColor.rgb = vec3(0.578,0.013,0.013);");
-          };
-          node.material = tint;
-        }
         if (node.name.startsWith("wheel")) {
           const pivot = new THREE.Group();
           pivot.position.copy(node.position);
@@ -460,7 +459,7 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
         if (merged && palette) {
           geos.push(merged);
           wheels.length = 0;
-          body.add(new THREE.Mesh(merged, tint ?? palette));
+          body.add(new THREE.Mesh(merged, palette));
           return;
         }
       }
@@ -482,7 +481,7 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
     headlightAnchor,
     dispose: () => {
       release?.();
-      tint?.dispose();
+
       geos.forEach((g) => g.dispose());
       brakeMat.dispose();
       headMat.dispose();
