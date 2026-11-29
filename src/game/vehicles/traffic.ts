@@ -169,13 +169,18 @@ export class TrafficSystem {
   // ---------------------------------------------------------------- police
 
   private spawnPolice(p: PlayerProxy) {
-    const node = this.randomNodeNear(p.x, p.z, 90, 220) ?? this.randomNodeNear(p.x, p.z, 40, 400);
-    if (node === null) return;
+    const blockade = this.police.length === 2;
+    const aimX = p.x + (blockade ? 100*Math.sin(p.yaw) : 0);
+    const aimZ = p.z + (blockade ? 100*Math.cos(p.yaw) : 0);
+    const node = this.randomNodeNear(aimX, aimZ, blockade ? 0 : 90, blockade ? 45 : 220) ?? this.randomNodeNear(p.x, p.z, 40, 400);
+    if (node === null) return false;
     const n = this.graph.nodes[node];
-    const model = createVehicleModel("police", { castShadow: true });
+    const model = createVehicleModel("police", { castShadow: false });
     this.scene.add(model.root);
     const s = createVehicleState(n.x, n.z, Math.atan2(p.x - n.x, p.z - n.z));
+    if(blockade) s.yaw=p.yaw+Math.PI/2;
     this.police.push({ model, s, stuck: 0, reverse: 0 });
+    return true;
   }
 
   clearPolice() {
@@ -295,7 +300,9 @@ export class TrafficSystem {
     }
 
     // ---- police
-    while (this.police.length < wantedStars) this.spawnPolice(p);
+    while (this.police.length < wantedStars) {
+      if (!this.spawnPolice(p)) break;
+    }
     while (this.police.length > wantedStars) {
       const pc = this.police.pop();
       if (pc) {
@@ -344,7 +351,10 @@ export class TrafficSystem {
           s.vx = s.vz = 0;
         }
       }
-      stepVehicle(s, spec, input, dt);
+      if (wantedStars >= 3 && pc === this.police[2]) {
+        s.vx = s.vz = s.vLong = 0;
+
+      } else stepVehicle(s, spec, input, dt);
       resolveVehicleCollisions(s, spec, this.collision);
       // police ↔ player
       const ex = p.x - s.x;

@@ -15,7 +15,7 @@ body {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
-  font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
+  font-family: var(--font-cairo), "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
 }
 
 button {
@@ -81,3 +81,12 @@ button {
   background-size: 60px 60px;
   animation: wd-zellige 18s linear infinite;
 }
+
+.wd-drawer { position:absolute; z-index:30; inset:0 0 0 auto; width:min(24rem,96vw); padding:1rem; overflow:auto; background:#101b20f7; pointer-events:auto; touch-action:pan-y; }
+.wd-drawer header,.wd-drawer nav,.wd-drawer li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; }
+.wd-drawer button,.wd-drawer input,.wd-drawer select {padding:.45rem .65rem;margin:.2rem;border-radius:.5rem;background:#29414b;color:white;}
+.wd-drawer button:disabled {opacity:.55}
+.wd-drawer h3 {margin-top:1rem;color:#fbbf24;font-weight:900;}
+.wd-speed {position:absolute;inset:0;pointer-events:none;background:repeating-conic-gradient(from 3deg,transparent 0deg 12deg,#ffe0aa40 12.2deg 12.4deg,transparent 12.6deg 18deg);mask-image:radial-gradient(ellipse,transparent 48%,black 110%);box-shadow:inset 0 0 8vmin #ff9e3930;}
+
+.wd-rays {position:absolute;inset:0;pointer-events:none;background:conic-gradient(from 168deg at 88% 20%,transparent 0deg,#ffce8430 7deg,transparent 10deg,#ffd48614 17deg,transparent 20deg);mask-image:linear-gradient(transparent,#0006 23%,transparent 85%);}

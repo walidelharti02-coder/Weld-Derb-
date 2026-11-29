@@ -36,6 +36,7 @@ const QUALITIES: { id: Quality; hint: string }[] = [
 
 const TODS: { id: TimeOfDay; label: string }[] = [
   { id: "golden", label: "🌅 Golden Hour" },
+  { id: "rain", label: "شتا كازا" },
   { id: "night", label: "🌃 Nuit Neon" },
   { id: "midday", label: "☀️ Midi" },
 ];

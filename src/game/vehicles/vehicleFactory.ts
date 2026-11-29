@@ -415,15 +415,45 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
   geos.push(...pb.build(body, castShadow));
   body.add(headlightAnchor);
 
+  // Traffic uses a single vertex-coloured silhouette during streaming or offline.
+  // Keep the detailed articulated fallback for the player's close-up camera.
+  let trafficFallback: THREE.Mesh | undefined;
+  let trafficPaint: THREE.MeshStandardMaterial | undefined;
+  if (opts.castShadow === false) {
+    const parts: THREE.BufferGeometry[] = [];
+    root.updateMatrixWorld(true);
+    root.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const geo = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone();
+      geo.applyMatrix4(node.matrixWorld);
+      const count = geo.getAttribute("position").count;
+      const colors = new Float32Array(count * 3);
+      const color = (Array.isArray(node.material) ? node.material[0] : node.material).color;
+      for(let v=0;v<count;v++) color.toArray(colors,v*3);
+      geo.setAttribute("color",new THREE.BufferAttribute(colors,3));
+      parts.push(geo);
+      node.visible = false;
+    });
+    const merged = mergeGeometries(parts);
+    parts.forEach(g=>g.dispose());
+    if(merged){
+      trafficPaint = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.48});
+      trafficFallback = new THREE.Mesh(merged,trafficPaint);
+      geos.push(merged);
+      root.add(trafficFallback);
+    }
+  }
+  let customPaint: THREE.MeshPhysicalMaterial | undefined;
   let release: (() => void) | undefined;
   if (type === "taxi" || type === "police" || type === "sedan") {
     release = acquireModel(`/models/vehicles/${opts.asset ?? type}.glb`, (model, size) => {
+      if(trafficFallback) trafficFallback.visible=false;
       model.scale.setScalar((type === "taxi" ? 3.85 : 4.6) / size.z);
-      body.children.forEach(child => { child.visible = child === headlightAnchor || (child instanceof THREE.Mesh && beaconMats?.includes(child.material)) === true; });
+      body.children.forEach(child => { child.visible = child === headlightAnchor || (child instanceof THREE.Mesh && castShadow && beaconMats?.includes(child.material)) === true; });
       const sign = body.getObjectByName("roof-sign");
       if (sign) {
         // Cover the imported, quarter-turned lightbox with its lettered faces.
-        sign.visible = true;
+        sign.visible = castShadow;
         sign.position.set(0, 1.40 * model.scale.y, -0.18 * model.scale.z);
       }
       wheels.forEach(wheel => { wheel.pivot.visible = false; });
@@ -433,6 +463,18 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
       nodes.forEach(node => {
         if (!(node instanceof THREE.Mesh)) return;
         node.castShadow = castShadow;
+        if(type==="taxi" && opts.paintColor && node.name==="body"){
+          const original=node.material as THREE.MeshPhysicalMaterial;
+          customPaint=original.clone();
+          const color=new THREE.Color(opts.paintColor);
+          customPaint.customProgramCacheKey=()=>"player-taxi-paint";
+          customPaint.onBeforeCompile=(shader,renderer)=>{
+            original.onBeforeCompile(shader,renderer);
+            shader.uniforms.paintColor={value:color};
+            shader.fragmentShader="uniform vec3 paintColor;\n"+shader.fragmentShader.replace("vec3(0.578,0.013,0.013)","paintColor");
+          };
+          node.material=customPaint;
+        }
         if (node.name.startsWith("wheel")) {
           const pivot = new THREE.Group();
           pivot.position.copy(node.position);
@@ -480,6 +522,8 @@ export function createVehicleModel(type: VehicleType, opts: BuildOptions = {}): 
     exhaust,
     headlightAnchor,
     dispose: () => {
+      trafficPaint?.dispose();
+      customPaint?.dispose();
       release?.();
 
       geos.forEach((g) => g.dispose());

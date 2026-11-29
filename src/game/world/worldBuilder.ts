@@ -387,8 +387,9 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
   };
   addRibbon(walks, tr.m(new THREE.MeshStandardMaterial({ map: lib.sidewalk.map, bumpMap: lib.sidewalk.bumpMap ?? null, bumpScale: 0.4, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
   addRibbon(paved, tr.m(new THREE.MeshStandardMaterial({ map: lib.marble.map, bumpMap: lib.marble.bumpMap ?? null, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
-  addRibbon(plain, roadMat(lib.asphaltPlain, 3));
-  addRibbon(marked, roadMat(lib.asphaltMarked, 4));
+  const asphalt = [roadMat(lib.asphaltPlain, 3), roadMat(lib.asphaltMarked, 4)];
+  addRibbon(plain, asphalt[0]);
+  addRibbon(marked, asphalt[1]);
 
   // ---------------------------------------------------------- buildings
   const facadeMats = lib.facades.map((f) =>
@@ -419,7 +420,7 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
   let showcase = 0;
   for (const bd of map.buildings) {
     const { cx, cz, hx, hz, angle } = bd.obb;
-    if (showcase < 14 && Math.hypot(cx - map.spawn.p.x, cz - map.spawn.p.z) < 700 && hx > 3 && hz > 3) {
+    if (showcase < (quality.pixelRatioCap === 2 ? 14 : 5) && Math.hypot(cx - map.spawn.p.x, cz - map.spawn.p.z) < 700 && hx > 3 && hz > 3) {
       const letter = String.fromCharCode(97 + showcase++);
       const fallback = new GroupedGeometry(6);
       addBuilding(fallback, bd, rng);
@@ -643,7 +644,7 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
 
   const nearbyLamps = lampSpots.slice().sort((a, b) =>
     Math.hypot(a.x - map.spawn.p.x, a.z - map.spawn.p.z) - Math.hypot(b.x - map.spawn.p.x, b.z - map.spawn.p.z));
-  nearbyLamps.slice(0, 4).forEach((spot, i) => {
+  nearbyLamps.slice(0, quality.pixelRatioCap === 2 ? 4 : 2).forEach((spot, i) => {
     const file = i % 2 ? "male" : "female";
     releases.push(acquireModel(`/models/characters/character-${file}-a.glb`, (model, size) => {
       model.scale.setScalar(1.72 / size.y);
@@ -693,6 +694,7 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
   selectNearby(map.spawn.p);
 
   const applyTimeOfDay = (tod: TimeOfDay) => {
+    asphalt.forEach(m=>{m.roughness=tod==="rain"?.26:1; m.color.set(tod==="rain"?"#8c9aa2":"#ffffff");});
     const p = TOD[tod];
     for (const n of night) {
       if (n.channel === "opacity") {

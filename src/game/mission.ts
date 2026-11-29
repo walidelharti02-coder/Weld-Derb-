@@ -140,3 +140,5 @@ export class MissionSystem {
 }
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
+
+export type ArcadeMode = "free" | "delivery" | "drift" | "escape";

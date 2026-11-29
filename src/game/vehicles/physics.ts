@@ -8,7 +8,7 @@ import type { OBB } from "../map/types";
 import { clamp, distToSegment } from "../math";
 
 export type VehicleType = "c90" | "taxi" | "triporteur" | "sedan" | "police";
-export type PlayerVehicleType = "c90" | "taxi" | "triporteur";
+export type PlayerVehicleType = VehicleType;
 
 export interface VehicleSpec {
   type: VehicleType;

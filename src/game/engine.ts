@@ -27,6 +27,10 @@ import { TrafficSystem } from "./vehicles/traffic";
 import { createVehicleModel, disposeVehicleAssets, syncVehicleModel, type VehicleModel } from "./vehicles/vehicleFactory";
 import { buildWorld, renderMinimapBase, type WorldBundle } from "./world/worldBuilder";
 
+import { DriveEffects } from "./graphics/driveEffects";
+import { paints, loadGarage, type Paint, type Upgrade } from "./garage";
+import type { ArcadeMode } from "./mission";
+
 export type CameraMode = "chase" | "hood";
 
 export interface HudState {
@@ -36,6 +40,11 @@ export interface HudState {
   rpm: number;
   rpmMax: number;
   cash: number;
+  nitro: number;
+  boosted: boolean;
+  mode: ArcadeMode;
+  challengeTime: number;
+  challengeScore: number;
   wanted: number;
   heat: number;
   mission: MissionView;
@@ -131,7 +140,57 @@ export class WeldDerbEngine {
   private idleTime = 0;
   private orbit = 0;
 
-  private cash = 500;
+  readonly garage = loadGarage();
+  private cash = this.garage.cash;
+  private nitro = 50;
+  private boost = 0;
+  private mode: ArcadeMode = "free";
+  private challengeTime = 0;
+  private challengeScore = 0;
+  private readonly driveFx = new DriveEffects();
+  private saveGarage() {
+    this.garage.cash = this.cash;
+    try { localStorage.setItem("weldderb:garage", JSON.stringify(this.garage)); } catch {}
+  }
+  buyUpgrade(key: Upgrade) {
+    const level = this.garage.levels[key];
+    const cost = 150 * (level + 1);
+    if(level >= 3 || this.cash < cost) return;
+    this.cash -= cost; this.garage.levels[key]++; this.saveGarage();
+  }
+  choosePaint(key: Paint) {
+    if (!this.garage.unlocked.includes(key)) {
+      if (this.cash < 120) return;
+      this.cash -= 120;
+      this.garage.unlocked.push(key);
+    }
+    this.garage.paint = key;
+    this.saveGarage();
+    this.setVehicle("taxi", true);
+  }
+  private playerModel(type: PlayerVehicleType) {
+    return createVehicleModel(type, { asset: type === "sedan" ? "sedan-sports" : type, paintColor: type === "taxi" ? paints[this.garage.paint] : undefined });
+  }
+  activateNitro() {
+    if (this.nitro < 25 || this.boost > 0) return;
+    this.boost = this.nitro / 30 + this.garage.levels.Nitro * .4;
+    this.nitro = 0;
+    this.showToast("نيترو ناضي!");
+  }
+  startChallenge(mode: "drift" | "escape") {
+    if(mode === "drift") {
+      this.setCity("casablanca");
+      this.respawn();
+      if(this.map) Object.assign(this.state, createVehicleState(this.map.spawn.p.x,this.map.spawn.p.z,this.map.spawn.heading));
+      this.snapCamera();
+    }
+    this.mission.cancel();
+    this.mode = mode;
+    this.challengeTime = mode === "drift" ? 60 : 0;
+    this.challengeScore = 0;
+    this.evade = this.bust = 0;
+    this.heat = mode === "escape" ? 1 : 0;
+  }
   private heat = 0;
   private evade = 0;
   private bust = 0;
@@ -184,7 +243,9 @@ export class WeldDerbEngine {
 
     this.headlight = new THREE.SpotLight("#fff1d6", 0, 75, Math.PI / 5.5, 0.45, 1.4);
     this.state = createVehicleState(0, 0, 0);
-    this.model = createVehicleModel(this.vehicleType);
+    this.driveFx.setGlow(this.lib.glow);
+    this.scene.add(this.driveFx.group);
+    this.model = this.playerModel(this.vehicleType);
     this.attachPlayerModel();
 
     this.applyFar();
@@ -243,6 +304,7 @@ export class WeldDerbEngine {
     this.checkpoint.dispose();
     this.headlight.dispose();
     this.post?.dispose();
+    this.driveFx.dispose();
     this.rig.dispose();
     this.lib.dispose();
     disposeVehicleAssets();
@@ -260,6 +322,7 @@ export class WeldDerbEngine {
 
   setCity(cityId: CityId) {
     if (cityId === this.cityId && this.map) return;
+    this.mode = "free";
     this.cityId = cityId;
     this.loadCity(cityId);
   }
@@ -293,6 +356,7 @@ export class WeldDerbEngine {
       this.scene.remove(this.world.group);
       this.world.dispose();
     }
+    this.driveFx.setMap(map);
     this.map = map;
     this.world = buildWorld(map, this.lib, this.profile);
     this.world.applyTimeOfDay(this.tod);
@@ -365,13 +429,13 @@ export class WeldDerbEngine {
     this.model.headMat.emissiveIntensity = 1 + p.headlights * 3;
   }
 
-  setVehicle(type: PlayerVehicleType) {
-    if (type === this.vehicleType) return;
+  setVehicle(type: PlayerVehicleType, refresh = false) {
+    if (!refresh && type === this.vehicleType) return;
     this.vehicleType = type;
     this.model.root.remove(this.headlight, this.headlight.target);
     this.scene.remove(this.model.root);
     this.model.dispose();
-    this.model = createVehicleModel(type);
+    this.model = this.playerModel(type);
     this.attachPlayerModel();
     this.model.headMat.emissiveIntensity = 1 + TOD[this.tod].headlights * 3;
     this.opts.sound.setVehicle(type);
@@ -406,6 +470,7 @@ export class WeldDerbEngine {
 
   startMission() {
     if (this.mission.phase === "pickup" || this.mission.phase === "dropoff") return;
+    this.mode = "delivery";
     this.mission.start({ x: this.state.x, z: this.state.z });
     this.opts.sound.chime("star");
     const v = this.mission.view({ x: this.state.x, z: this.state.z });
@@ -444,10 +509,12 @@ export class WeldDerbEngine {
   // ======================================================== input
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     const k = e.key.toLowerCase();
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
     if (e.repeat) return;
     this.keys.add(k);
+    if (k === "shift" || k === "n") this.activateNitro();
     if (k === "c") this.toggleCamera();
     if (k === "h") this.hornDown();
     if (k === "m") this.startMission();
@@ -482,7 +549,7 @@ export class WeldDerbEngine {
     this.input.brake = Math.max(down ? 1 : 0, t.brake);
     this.input.steer = Math.abs(t.steer) > 0.01 ? t.steer : this.keySteer;
     this.input.drift = k.has(" ") || t.drift;
-    this.input.handbrake = k.has("shift") || t.handbrake;
+    this.input.handbrake = k.has("b") || t.handbrake;
   }
 
   // ======================================================== frame
@@ -496,11 +563,19 @@ export class WeldDerbEngine {
 
     this.readInput(dt);
     const spec = VEHICLE_SPECS[this.vehicleType];
+    const tuned = { ...spec, accel: spec.accel * (1 + this.garage.levels.Turbo * .12),
+      maxSpeed: spec.maxSpeed * (1 + this.garage.levels.Turbo * .06 + (this.boost > 0 ? .55 : 0)),
+      driftGrip: spec.driftGrip * (1 + this.garage.levels["Drift Grip"] * .13) };
+    this.boost = Math.max(0,this.boost - dt);
     this.acc += dt;
     let steps = 0;
     let wallImpact = 0;
     while (this.acc >= STEP && steps < MAX_STEPS) {
-      stepVehicle(this.state, spec, this.input, STEP);
+      if (this.boost > 0) {
+        this.state.vx += Math.sin(this.state.yaw) * STEP * 16;
+        this.state.vz += Math.cos(this.state.yaw) * STEP * 16;
+      }
+      stepVehicle(this.state, tuned, this.input, STEP);
       wallImpact = Math.max(wallImpact, resolveVehicleCollisions(this.state, spec, this.world.collision));
       this.acc -= STEP;
       steps++;
@@ -513,7 +588,7 @@ export class WeldDerbEngine {
     s.z = clamp(s.z, b.minZ - 200, b.maxZ + 200);
 
     // traffic & police
-    const stars = Math.min(3, Math.floor(this.heat));
+    const stars = Math.min(5, Math.floor(this.heat));
     const playerRadius = spec.circles.reduce((m, c) => Math.max(m, Math.abs(c.off) + c.r), 0) * 0.8;
     const ev = this.traffic.update(dt, { x: s.x, z: s.z, vx: s.vx, vz: s.vz, yaw: s.yaw, radius: playerRadius }, stars);
     s.x += ev.pushX;
@@ -532,6 +607,22 @@ export class WeldDerbEngine {
     if (ev.policeHit) this.addHeat(0.5, "🚔 Tu as percuté la police!");
     this.updateWanted(dt, ev.policeDist);
 
+    if(this.input.drift && Math.abs(s.vLong)>3) this.nitro = Math.min(100,this.nitro + dt * (12 + 8*s.driftAmount));
+    if(this.mode === "drift"){
+      this.challengeTime -= elapsed;
+      if(s.drifting) this.challengeScore += Math.abs(s.vLong)*s.driftAmount*dt;
+      if(this.challengeTime <= 0){
+        this.mode = "free";
+        this.cash += Math.floor(this.challengeScore);
+        this.showToast(`تحدي الدريفت +${Math.floor(this.challengeScore)} DH`);
+      }
+    }
+    if(this.mode === "escape"){
+      this.challengeTime += dt;
+      if(this.evade === 0) this.heat = Math.max(this.heat,Math.min(5,1+Math.floor(this.challengeTime/12)));
+    }
+    const hits = this.driveFx.update(this.time,dt,s.x,s.z,s.yaw,Math.abs(s.vLong),this.tod==="rain",this.tod==="night",this.boost>0,this.traffic.policePositions());
+    if(hits){this.cash += 25*hits;this.mission.addDrift(hits*25);this.showToast(`كومبو! +${25*hits} DH`);}
     // drift scoring
     if (s.drifting) {
       this.driftChain += s.driftAmount * Math.abs(s.vLong) * dt * 10;
@@ -542,7 +633,7 @@ export class WeldDerbEngine {
         const reward = Math.round(this.driftChain / 18);
         if (reward >= 5) {
           this.cash += reward;
-          this.showToast(`🔥 DRIFT +${reward} DH`);
+          this.showToast(`${reward >= 30 ? "دريفت خيالي x3!" : "🔥 DRIFT"} +${reward} DH`);
         }
         this.mission.addDrift(this.driftChain);
         this.driftChain = 0;
@@ -593,6 +684,7 @@ export class WeldDerbEngine {
     else this.renderer.render(this.scene, this.camera);
 
     this.updateFps(elapsed);
+    if (this.cash !== this.garage.cash) this.saveGarage();
     this.toastTimer -= dt;
     if (this.toastTimer <= 0) this.toast = null;
     this.hudTimer -= dt;
@@ -604,11 +696,11 @@ export class WeldDerbEngine {
 
   private addHeat(amount: number, msg?: string) {
     const before = Math.floor(this.heat);
-    this.heat = Math.min(3.99, this.heat + amount);
+    this.heat = Math.min(5.99, this.heat + amount);
     this.evade = 0;
     if (Math.floor(this.heat) > before && Math.floor(this.heat) >= 1) {
       this.opts.sound.chime("star");
-      this.showToast(msg ?? `⭐ Wanted ${"★".repeat(Math.min(3, Math.floor(this.heat)))}`);
+      this.showToast(msg ?? `⭐ Wanted ${"★".repeat(Math.min(5, Math.floor(this.heat)))}`);
     }
   }
 
@@ -618,12 +710,16 @@ export class WeldDerbEngine {
     if (speed > 33) this.addHeat(dt * 0.11, "🚨 Excès de vitesse! السرعة بزاف");
     const stars = Math.floor(this.heat);
     if (stars >= 1) {
-      if (policeDist > 170) {
+      if (policeDist > 170 || (this.mode === "escape" && this.traffic && this.traffic.policePositions().every(p => {
+        for(let t=.1;t<1;t+=.1) if(this.world?.collision.overlaps(p.x+(s.x-p.x)*t,p.z+(s.z-p.z)*t,.2)) return true;
+        return false;
+      }))) {
         this.evade += dt;
         if (this.evade > 5) this.heat = Math.max(0, this.heat - dt * 0.22);
         if (Math.floor(this.heat) === 0 && stars === 1) {
           this.heat = 0;
-          this.showToast("😎 Semés! الشرطة ضيعاتك");
+          if(this.mode==="escape"){this.cash+=500;this.mode="free";this.showToast("هربتي من البوليس! +500 DH");}
+          else this.showToast("😎 Semés! الشرطة ضيعاتك");
         }
       } else this.evade = 0;
       // busted
@@ -633,6 +729,7 @@ export class WeldDerbEngine {
           const fine = Math.max(50, Math.round(this.cash * 0.15));
           this.cash = Math.max(0, this.cash - fine);
           this.heat = 0;
+          this.mode = "free";
           this.bust = 0;
           this.traffic?.clearPolice();
           this.mission.cancel();
@@ -659,7 +756,13 @@ export class WeldDerbEngine {
         if (Math.random() < dt * 60 * (0.35 + s.driftAmount * 0.6)) {
           this.smoke.emit(this.tmpV.x, 0.3, this.tmpV.z, s.vx, s.vz, s.driftAmount);
         }
-      } else this.skids.track(i, null, s.yaw);
+      } else {
+        this.skids.track(i,null,s.yaw);
+        if(this.tod==="rain" && Math.abs(s.vLong)>6 && Math.random()<dt*12){
+          this.tmpV.copy(c).applyMatrix4(m.root.matrixWorld);
+          this.smoke.emit(this.tmpV.x,.16,this.tmpV.z,s.vx,s.vz,.25);
+        }
+      }
     });
   }
 
@@ -705,7 +808,7 @@ export class WeldDerbEngine {
       targetYaw = s.yaw + this.orbit;
     } else this.orbit = 0;
     this.camYaw = snap ? targetYaw : lerpAngle(this.camYaw, targetYaw, damp(this.idleTime > 10 ? 1.2 : 5, dt));
-    const dist = (spec.bike ? 4.6 : this.vehicleType === "triporteur" ? 6.2 : 6.8) + speed * 0.06;
+    const dist = (spec.bike ? 4.6 : this.vehicleType === "triporteur" ? 6.2 : 6.8) + speed * 0.06 + (this.boost > 0 ? 1.5 : 0);
     const height = (spec.bike ? 2.0 : 2.5) + speed * 0.015;
     const cx = Math.sin(this.camYaw);
     const cz = Math.cos(this.camYaw);
@@ -726,7 +829,8 @@ export class WeldDerbEngine {
     else this.camLook.lerp(look, damp(10, dt));
     cam.position.copy(this.camPos);
     cam.lookAt(this.camLook);
-    const fov = 60 + clamp(speed * 0.38, 0, 20);
+    if(this.boost>0) cam.rotateZ(Math.sin(this.time*45)*.004);
+    const fov = 60 + (this.boost>0?8:0) + clamp(speed * 0.38, 0, 20);
     cam.fov += (fov - cam.fov) * (snap ? 1 : damp(3, dt));
     cam.updateProjectionMatrix();
   }
@@ -793,8 +897,8 @@ export class WeldDerbEngine {
       gear: s.gear,
       rpm: s.rpm,
       rpmMax: spec.rpmMax,
-      cash: this.cash,
-      wanted: Math.min(3, Math.floor(this.heat)),
+      cash: this.cash, nitro: this.nitro, boosted: this.boost>0, mode: this.mode, challengeScore: Math.floor(this.challengeScore), challengeTime: Math.ceil(this.challengeTime),
+      wanted: Math.min(5, Math.floor(this.heat)),
       heat: this.heat,
       mission,
       cityId: this.cityId,

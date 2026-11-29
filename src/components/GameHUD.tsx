@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { HudState, WeldDerbEngine } from "@/game/engine";
 import type { Quality, TimeOfDay } from "@/game/graphics/lighting";
+import ArcadeDrawer from "./ArcadeDrawer";
 import { CITY_LIST } from "@/game/map/cities";
 import type { CityId } from "@/game/map/types";
 import type { PlayerVehicleType } from "@/game/vehicles/physics";
@@ -20,6 +21,7 @@ interface Props {
 const QUALITIES: Quality[] = ["Ultra", "High", "Medium"];
 const TODS: { id: TimeOfDay; icon: string; label: string }[] = [
   { id: "golden", icon: "🌅", label: "Golden Hour" },
+  { id: "rain", icon: "🌧️", label: "شتا كازا" },
   { id: "night", icon: "🌃", label: "Nuit Neon" },
   { id: "midday", icon: "☀️", label: "Midi" },
 ];
@@ -302,6 +304,8 @@ function MiniMap({ engine }: { engine: WeldDerbEngine | null }) {
 // ------------------------------------------------------------ HUD
 
 export default function GameHUD({ engine, hud, onExit }: Props) {
+  const [drawer,setDrawer] = useState(false);
+  const [mode,setMode] = useState("delivery");
   const [menu, setMenu] = useState(false);
   const [steerMode, setSteerMode] = useState<"wheel" | "buttons">("wheel");
   const [toast, setToast] = useState<string | null>(null);
@@ -348,7 +352,10 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
   const rpmFrac = hud ? Math.min(1, hud.rpm / hud.rpmMax) : 0;
 
   return (
-    <div className="pointer-events-none absolute inset-0 font-sans text-white" style={{ padding: "env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)" }}>
+    <div className="pointer-events-none absolute inset-0 text-white" style={{ padding: "env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)" }}>
+      {drawer && engine && <ArcadeDrawer engine={engine} cash={hud?.cash ?? 0} close={()=>setDrawer(false)}/>}
+      {(hud?.boosted || (hud?.drifting && hud.speedKmh>70)) && <div className="wd-speed"/>}
+      {hud?.timeOfDay==="golden" && <div className="wd-rays"/>}
       {/* wanted screen flash */}
       {stars > 0 && <div className="wd-police-flash pointer-events-none absolute inset-0" />}
 
@@ -376,7 +383,7 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
           ))}
           <button
             onClick={() => {
-              const order: TimeOfDay[] = ["golden", "night", "midday"];
+              const order: TimeOfDay[] = ["golden", "rain", "night", "midday"];
               const next = order[(order.indexOf(hud?.timeOfDay ?? "golden") + 1) % 3];
               engine?.setTimeOfDay(next);
             }}
@@ -388,7 +395,7 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
         </div>
 
         {/* mission panel */}
-        {m && m.phase !== "idle" ? (
+        {m && active ? (
           <div
             className={`${glass} rounded-xl px-3 py-2 ${m.phase === "success" ? "ring-2 ring-emerald-400" : m.phase === "failed" ? "ring-2 ring-red-500" : ""}`}
           >
@@ -416,13 +423,17 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
             )}
           </div>
         ) : (
+          <div className="pointer-events-auto flex flex-col items-start gap-1">
+          <select className="rounded bg-black/70 p-1 text-xs" aria-label="Mode" value={mode} onChange={e=>setMode(e.target.value)}>
+            <option value="delivery">مهمة التوصيل</option><option value="drift">تحدي الدريفت</option><option value="escape">الهروب من البوليس</option>
+          </select>
           <button
-            onClick={() => engine?.startMission()}
+            onClick={() => mode==="delivery"?engine?.startMission():engine?.startChallenge(mode==="drift"?"drift":"escape")}
             className="pointer-events-auto w-fit rounded-xl bg-gradient-to-r from-amber-500 to-red-600 px-3 py-2 text-left text-sm font-black shadow-lg active:scale-95"
           >
-            <span dir="rtl">🚚 مهمة التوصيل</span>
-            <span className="block text-[10px] font-semibold opacity-90">Livraison Derb · M</span>
-          </button>
+            <span dir="rtl">{mode==="delivery"?"🚚 مهمة التوصيل":mode==="drift"?"تحدي الدريفت":"الهروب من البوليس"}</span>
+            <span className="block text-[10px] font-semibold opacity-90">{hud?.mode==="drift"?`${hud.challengeTime}s · ${hud.challengeScore} pts`:hud?.mode==="escape"?`${hud.challengeTime}s · ★ ${stars}`:"Démarrer"}</span>
+          </button></div>
         )}
       </div>
 
@@ -432,12 +443,13 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
           <div className={`${glass} rounded-xl px-3 py-1 text-lg font-black tabular-nums text-emerald-300`}>
             {(hud?.cash ?? 0).toLocaleString("fr-FR")} <span className="text-xs">DH</span>
           </div>
+          <button className={glass+" rounded-lg px-2"} onClick={()=>setDrawer(true)}>الكاراج</button>
           <button onClick={() => setMenu((v) => !v)} className={`${glass} rounded-xl px-2.5 py-1 text-lg`} aria-label="menu">
             ⚙️
           </button>
         </div>
         <div className={`${glass} flex items-center gap-1 rounded-xl px-2 py-0.5 text-xl`}>
-          {[1, 2, 3].map((i) => (
+          {[1, 2, 3, 4, 5].map((i) => (
             <span key={i} className={i <= stars ? "wd-star-on" : "opacity-25 grayscale"}>
               ★
             </span>
@@ -557,6 +569,7 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
               📯
             </HoldButton>
           </div>
+          <button className="rounded-xl bg-cyan-900/90 py-2 font-black disabled:opacity-60" disabled={(hud?.nitro??0)<25} onClick={()=>engine?.activateNitro()}>NITRO {Math.floor(hud?.nitro??0)}%</button>
           <HoldButton label="drift" onChange={(d) => setTouch("drift", d)} className="h-14 w-24 rounded-2xl border border-orange-300/50 bg-orange-500/70 text-sm font-black shadow-lg">
             DRIFT
             <span className="block text-[10px]">دريفت</span>

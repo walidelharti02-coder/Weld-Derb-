@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 
-export type TimeOfDay = "golden" | "night" | "midday";
+export type TimeOfDay = "golden" | "rain" | "night" | "midday";
 export type Quality = "Ultra" | "High" | "Medium";
 
 export interface QualityProfile {
@@ -21,8 +21,8 @@ export interface QualityProfile {
 
 export const QUALITY: Record<Quality, QualityProfile> = {
   Ultra: { pixelRatioCap: 2, shadowMapSize: 2048, shadows: true, bloomDefault: true, traffic: 26, decorDensity: 1, textureScale: 1, maxBuildings: 6000, shadowRange: 110 },
-  High: { pixelRatioCap: 1.5, shadowMapSize: 1024, shadows: true, bloomDefault: false, traffic: 18, decorDensity: 0.7, textureScale: 1, maxBuildings: 4200, shadowRange: 80 },
-  Medium: { pixelRatioCap: 1, shadowMapSize: 512, shadows: false, bloomDefault: false, traffic: 10, decorDensity: 0.4, textureScale: 0.5, maxBuildings: 2400, shadowRange: 60 },
+  High: { pixelRatioCap: 1.5, shadowMapSize: 1024, shadows: true, bloomDefault: false, traffic: 8, decorDensity: 0.7, textureScale: 1, maxBuildings: 4200, shadowRange: 40 },
+  Medium: { pixelRatioCap: 1, shadowMapSize: 512, shadows: false, bloomDefault: false, traffic: 6, decorDensity: 0.4, textureScale: 0.5, maxBuildings: 2400, shadowRange: 60 },
 };
 
 interface TodPreset {
@@ -49,6 +49,11 @@ interface TodPreset {
 }
 
 export const TOD: Record<TimeOfDay, TodPreset> = {
+  rain: {
+    elevation: 25, azimuth: 230, turbidity: 14, rayleigh: 0.6, mie: 0.02, mieG: 0.8,
+    sunColor: "#b7cbd9", sunIntensity: 0.8, hemiSky: "#b6c5d0", hemiGround: "#39434d", hemiIntensity: 1.3,
+    fogColor: "#8599a7", fogDensity: 0.0025, exposure: 0.77, envIntensity: 1.2, emissive: 0.5, lamps: 0.7, headlights: 0.8, stars: 0,
+  },
   golden: {
     elevation: 4.5, azimuth: 250, turbidity: 9, rayleigh: 2.6, mie: 0.012, mieG: 0.86,
     sunColor: "#ffb36b", sunIntensity: 3.2, hemiSky: "#ffd2a1", hemiGround: "#6b4a33", hemiIntensity: 0.9,
@@ -127,6 +132,7 @@ export function createLighting(
   let envRT: THREE.WebGLRenderTarget | null = null;
   const sunDir = new THREE.Vector3();
 
+  const right = new THREE.Vector3(), up = new THREE.Vector3(), lightAxis = new THREE.Vector3();
   const rig: LightingRig = {
     sky,
     sun,
@@ -207,11 +213,15 @@ export function createLighting(
     follow: (target, camera) => {
       const dir = (sun.userData.dir as THREE.Vector3 | undefined) ?? sunDir;
       // snap to texel grid to avoid shimmering shadows
-      const step = 2;
-      const tx = Math.round(target.x / step) * step;
-      const tz = Math.round(target.z / step) * step;
-      sun.target.position.set(tx, 0, tz);
-      sun.position.set(tx + dir.x * 400, Math.max(40, dir.y * 400), tz + dir.z * 400);
+      const step = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+      lightAxis.set(dir.x, Math.max(.1, dir.y), dir.z).normalize();
+      right.set(lightAxis.z,0,-lightAxis.x).normalize();
+      up.crossVectors(lightAxis,right);
+      const h = target.dot(right), v = target.dot(up);
+      sun.target.position.copy(target)
+        .addScaledVector(right,Math.round(h/step)*step-h)
+        .addScaledVector(up,Math.round(v/step)*step-v);
+      sun.position.copy(sun.target.position).addScaledVector(lightAxis,400);
       sky.position.copy(camera.position);
       stars.position.copy(camera.position);
     },
