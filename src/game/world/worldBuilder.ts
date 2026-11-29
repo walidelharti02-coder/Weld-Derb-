@@ -6,7 +6,9 @@
 import * as THREE from "three";
 import type { QualityProfile, TimeOfDay } from "../graphics/lighting";
 import { addSidewalkCafes } from "./cafes";
-import { createOcean } from "../graphics/ocean";
+import { createOcean, createShoreFoam } from "../graphics/ocean";
+import { applyWetAsphalt, createWetUniforms, setWetTimeOfDay, WET_LAMPS } from "../graphics/wetAsphalt";
+import { pointInPolygon } from "../math";
 import { acquireModel } from "../graphics/models";
 import { TOD } from "../graphics/lighting";
 import type { TextureLibrary } from "../graphics/pbrTextures";
@@ -321,8 +323,16 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
       const q = map.sea[(i + 1) % map.sea.length];
       collision.addSegment(p.x, p.z, q.x, q.z);
     }
+    const seaPoly = map.sea;
+    const foam = createShoreFoam(seaPoly, map.bounds, (x, z) => pointInPolygon(x, z, seaPoly));
+    if (!foam.empty) {
+      tr.g(foam.geometry);
+      tr.m(foam.material);
+      group.add(foam.mesh);
+    }
     animated.push((t) => {
       ocean.time.value = t;
+      foam.time.value = t;
     });
   }
 
@@ -388,6 +398,8 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
   addRibbon(walks, tr.m(new THREE.MeshStandardMaterial({ map: lib.sidewalk.map, bumpMap: lib.sidewalk.bumpMap ?? null, bumpScale: 0.4, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
   addRibbon(paved, tr.m(new THREE.MeshStandardMaterial({ map: lib.marble.map, bumpMap: lib.marble.bumpMap ?? null, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
   const asphalt = [roadMat(lib.asphaltPlain, 3), roadMat(lib.asphaltMarked, 4)];
+  const wet = createWetUniforms();
+  asphalt.forEach((m) => applyWetAsphalt(m, wet));
   addRibbon(plain, asphalt[0]);
   addRibbon(marked, asphalt[1]);
 
@@ -660,6 +672,18 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
     if (Math.hypot(focus.x - lastX, focus.z - lastZ) < 35) return;
     lastX = focus.x;
     lastZ = focus.z;
+    // nearest lamp heads feed the wet-asphalt streak reflections
+    const lampOrder: { i: number; d: number }[] = [];
+    for (let i = 0; i < maxLamps; i++) {
+      const d = (haloPos[i * 3] - focus.x) ** 2 + (haloPos[i * 3 + 2] - focus.z) ** 2;
+      if (d < 220 * 220) lampOrder.push({ i, d });
+    }
+    lampOrder.sort((a, b) => a.d - b.d);
+    for (let k = 0; k < WET_LAMPS; k++) {
+      const e = lampOrder[k];
+      if (e) wet.lampPos.value[k].set(haloPos[e.i * 3], haloPos[e.i * 3 + 1], haloPos[e.i * 3 + 2]);
+      else wet.lampPos.value[k].set(0, -1e4, 0);
+    }
     for (const landmark of landmarkDetails) {
       const p = landmark.group.position;
       landmark.group.visible = Math.hypot(p.x - focus.x, p.z - focus.z) < landmark.radius;
@@ -694,7 +718,9 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
   selectNearby(map.spawn.p);
 
   const applyTimeOfDay = (tod: TimeOfDay) => {
-    asphalt.forEach(m=>{m.roughness=tod==="rain"?.26:1; m.color.set(tod==="rain"?"#8c9aa2":"#ffffff");});
+    // wetness, Fresnel & lamp streaks are handled in the wet-asphalt shader
+    asphalt.forEach((m) => m.color.set(tod === "rain" ? "#9aa6ad" : "#ffffff"));
+    setWetTimeOfDay(wet, tod);
     const p = TOD[tod];
     for (const n of night) {
       if (n.channel === "opacity") {

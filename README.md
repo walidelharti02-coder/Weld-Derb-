@@ -22,8 +22,31 @@ Copy `.env.example` → `.env.local`. Nothing is required:
 
 | Variable | Purpose |
 | --- | --- |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Opt-in hook for Google Photorealistic 3D Tiles (`getGoogle3DTilesConfig()` in `src/game/map/moroccoMapLoader.ts`). Default OSM + procedural PBR mode never waits for it. |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Streams **Google Photorealistic 3D Tiles** of the real city (see below). Unset = instant OSM + procedural PBR city, zero errors. |
 | `NEXT_PUBLIC_OVERPASS_URL` | Override the Overpass endpoint (default `https://overpass-api.de/api/interpreter`). |
+
+## Google Photorealistic 3D Tiles (optional)
+
+With a key, the game streams the real photogrammetry city around the active city's GPS origin
+(`src/game/map/google3DTiles.ts`, `3d-tiles-renderer` + `GoogleCloudAuthPlugin`). The HUD badge shows
+**`3D Satellite ✓`** once real tiles are under the car, or **`Local Map`** otherwise.
+
+1. Google Cloud Console → create/select a project → enable the **Map Tiles API** (billing must be enabled).
+2. Credentials → **Create API key** → restrict it: *Application restrictions* = **Websites** with your
+   domains (`https://your-app.vercel.app/*`, `http://localhost:3000/*`); *API restrictions* = **Map Tiles API** only.
+3. Local: put `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=...` in `.env.local` and restart `npm run dev`.
+4. **Vercel**: Project → Settings → Environment Variables → add `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
+   (Production + Preview) → **Redeploy**. `NEXT_PUBLIC_*` values are inlined at build time, so a redeploy is required.
+
+How it stays playable on phones:
+
+- Tiles are re-oriented from ECEF into the game's East-Up-South metre frame (≈1 m error at 4 km);
+  physics remains a flat plane at y = 0 and the tileset is shifted so the probed road surface sits on it.
+- `errorTarget` 8 / 12 / 20 (Ultra / High / Medium), `lruCache.maxSize = 250`, `lruCache.maxBytesSize = 120 MB`,
+  GPU unloading of off-screen tiles, compressed vertex attributes, `update()` throttled to every 1 / 2 / 3 frames,
+  limited download/parse jobs. A bad key, quota error or offline network falls back to the local map.
+- While real tiles are shown, procedural buildings are hidden and only the sea wall collides (flat driving plane).
+- Google requires its attribution to stay visible: it is shown next to the badge.
 
 ## How the map works
 
@@ -46,8 +69,10 @@ src/app/page.tsx                    entry screen + client-only launcher
 src/components/WeldDerbCanvas.tsx   WebGL lifecycle, resize, state bridge
 src/components/GameHUD.tsx          HUD, angled mini-map, touch controls, switchers
 src/game/engine.ts                  rAF loop, fixed-timestep physics, cameras, wanted, missions
-src/game/graphics/                  pbrTextures.ts, lighting.ts, effects.ts (skids/smoke/bloom/checkpoints)
-src/game/map/                       cities.ts, casablancaFallback.ts, moroccoMapLoader.ts, types.ts
+src/game/graphics/                  pbrTextures.ts, lighting.ts, effects.ts (skids/smoke/bloom/checkpoints),
+                                    clouds.ts (procedural cloud dome), wetAsphalt.ts (Fresnel wet roads + lamp streaks),
+                                    vehicleFx.ts (contact shadows, headlight pools, brake bloom), ocean.ts (waves + shore foam)
+src/game/map/                       cities.ts, casablancaFallback.ts, moroccoMapLoader.ts, google3DTiles.ts, types.ts
 src/game/vehicles/                  vehicleFactory.ts, physics.ts, traffic.ts
 src/game/world/                     worldBuilder.ts, landmarks.ts
 src/game/audio/soundEngine.ts       procedural Web Audio

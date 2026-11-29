@@ -28,6 +28,11 @@ import { createVehicleModel, disposeVehicleAssets, syncVehicleModel, type Vehicl
 import { buildWorld, renderMinimapBase, type WorldBundle } from "./world/worldBuilder";
 
 import { DriveEffects } from "./graphics/driveEffects";
+import { CloudDome } from "./graphics/clouds";
+import { VehicleFx, type FxCar } from "./graphics/vehicleFx";
+import { Google3DTiles, type TilesStatus } from "./map/google3DTiles";
+import { getGoogle3DTilesConfig } from "./map/moroccoMapLoader";
+import { CollisionWorld } from "./vehicles/physics";
 import { paints, loadGarage, type Paint, type Upgrade } from "./garage";
 import type { ArcadeMode } from "./mission";
 
@@ -64,6 +69,9 @@ export interface HudState {
   bloom: boolean;
   muted: boolean;
   pixelScale: number;
+  /** Google Photorealistic 3D Tiles state ("off" when no API key) */
+  tiles: TilesStatus;
+  tilesCredit: string;
 }
 
 export interface MinimapFrame {
@@ -148,6 +156,15 @@ export class WeldDerbEngine {
   private challengeTime = 0;
   private challengeScore = 0;
   private readonly driveFx = new DriveEffects();
+  private clouds: CloudDome;
+  private vfx: VehicleFx;
+  private fxCars: FxCar[] = [];
+  private tiles3d: Google3DTiles | null = null;
+  private tilesActive = false;
+  private tilesErrorShown = false;
+  /** flat driving plane: only the sea wall collides while real 3D tiles are shown */
+  private tilesCollision = new CollisionWorld();
+  private shadowCatcher: THREE.Mesh;
   private saveGarage() {
     this.garage.cash = this.cash;
     try { localStorage.setItem("weldderb:garage", JSON.stringify(this.garage)); } catch {}
@@ -245,6 +262,19 @@ export class WeldDerbEngine {
     this.state = createVehicleState(0, 0, 0);
     this.driveFx.setGlow(this.lib.glow);
     this.scene.add(this.driveFx.group);
+    this.clouds = new CloudDome(this.cloudOctaves());
+    this.scene.add(this.clouds.mesh);
+    this.vfx = new VehicleFx(this.lib.glow);
+    this.scene.add(this.vfx.group);
+    // receives the car's sun shadow on top of streamed photogrammetry
+    this.shadowCatcher = new THREE.Mesh(
+      new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2),
+      new THREE.ShadowMaterial({ opacity: 0.38, depthWrite: false }),
+    );
+    this.shadowCatcher.receiveShadow = true;
+    this.shadowCatcher.visible = false;
+    this.shadowCatcher.renderOrder = 1;
+    this.scene.add(this.shadowCatcher);
     this.model = this.playerModel(this.vehicleType);
     this.attachPlayerModel();
 
@@ -305,6 +335,11 @@ export class WeldDerbEngine {
     this.headlight.dispose();
     this.post?.dispose();
     this.driveFx.dispose();
+    this.clouds.dispose();
+    this.vfx.dispose();
+    this.tiles3d?.dispose();
+    this.shadowCatcher.geometry.dispose();
+    (this.shadowCatcher.material as THREE.Material).dispose();
     this.rig.dispose();
     this.lib.dispose();
     disposeVehicleAssets();
@@ -339,6 +374,8 @@ export class WeldDerbEngine {
     this.loading = false;
     this.showToast(`📍 ${CITIES[cityId].nameAr} - ${CITIES[cityId].name}`);
 
+    this.startTiles(cityId);
+
     const abort = new AbortController();
     this.osmAbort = abort;
     void loadOsmMap(cityId, { maxBuildings: this.profile.maxBuildings }, abort.signal).then(({ map: osmMap, status }) => {
@@ -351,6 +388,44 @@ export class WeldDerbEngine {
     });
   }
 
+  private cloudOctaves() {
+    return this.quality === "Ultra" ? 5 : this.quality === "High" ? 4 : 3;
+  }
+
+  /** (re)stream Google Photorealistic 3D Tiles around the city's GPS origin */
+  private startTiles(cityId: CityId) {
+    this.setTilesMode(false);
+    if (this.tiles3d) {
+      this.scene.remove(this.tiles3d.root);
+      this.tiles3d.dispose();
+      this.tiles3d = null;
+    }
+    const cfg = getGoogle3DTilesConfig();
+    if (!cfg) return;
+    try {
+      const o = CITIES[cityId].origin;
+      this.tiles3d = new Google3DTiles(cfg.apiKey, o.lat, o.lon, this.camera, this.renderer, this.quality);
+      this.tiles3d.setTimeOfDay(this.tod);
+      this.scene.add(this.tiles3d.root);
+      this.tilesErrorShown = false;
+    } catch (e) {
+      console.warn("3D Tiles unavailable", e);
+      this.tiles3d = null;
+    }
+  }
+
+  private setTilesMode(on: boolean) {
+    this.tilesActive = on;
+    if (this.world) this.world.group.visible = !on;
+    this.shadowCatcher.visible = on;
+    this.traffic?.setCollision(this.collision());
+  }
+
+  /** static colliders for the current mode */
+  private collision(): CollisionWorld {
+    return this.tilesActive || !this.world ? this.tilesCollision : this.world.collision;
+  }
+
   private installMap(map: GameMap, respawn: boolean) {
     if (this.world) {
       this.scene.remove(this.world.group);
@@ -358,12 +433,19 @@ export class WeldDerbEngine {
     }
     this.driveFx.setMap(map);
     this.map = map;
+    this.tilesCollision = new CollisionWorld();
+    if (map.sea) for (let i = 0; i < map.sea.length; i++) {
+      const p = map.sea[i];
+      const q = map.sea[(i + 1) % map.sea.length];
+      this.tilesCollision.addSegment(p.x, p.z, q.x, q.z);
+    }
     this.world = buildWorld(map, this.lib, this.profile);
     this.world.applyTimeOfDay(this.tod);
     this.scene.add(this.world.group);
+    this.world.group.visible = !this.tilesActive;
     this.minimap = renderMinimapBase(map);
-    if (!this.traffic) this.traffic = new TrafficSystem(this.scene, map, this.world.collision, this.profile.traffic);
-    else this.traffic.setMap(map, this.world.collision);
+    if (!this.traffic) this.traffic = new TrafficSystem(this.scene, map, this.collision(), this.profile.traffic);
+    else this.traffic.setMap(map, this.collision());
     this.mission.setPois(map.pois);
     this.checkpoint.hide();
     this.skids.clear();
@@ -373,7 +455,7 @@ export class WeldDerbEngine {
       this.heat = 0;
       this.camYaw = map.spawn.heading;
       this.snapCamera();
-    } else if (this.world.collision.overlaps(this.state.x, this.state.z, 1.2)) {
+    } else if (this.collision().overlaps(this.state.x, this.state.z, 1.2)) {
       // new geometry under the player → move to the nearest road node
       const n = map.graph.nodes[nearestNode(map.graph, { x: this.state.x, z: this.state.z })];
       if (n) {
@@ -393,6 +475,8 @@ export class WeldDerbEngine {
     this.setBloom(this.profile.bloomDefault);
     this.pixelScale = 1;
     this.rig.setShadowQuality(this.profile);
+    this.clouds.setOctaves(this.cloudOctaves());
+    this.tiles3d?.setQuality(q);
     this.traffic?.setCount(this.profile.traffic);
     this.world?.setDensity(this.profile.decorDensity);
     this.applyFar();
@@ -424,6 +508,9 @@ export class WeldDerbEngine {
     this.rig.apply(tod);
     this.world?.applyTimeOfDay(tod);
     this.post?.setNight(tod === "night");
+    this.clouds.apply(tod, (this.rig.sun.userData.dir as THREE.Vector3 | undefined) ?? this.rig.sunDir);
+    this.vfx.setTimeOfDay(tod);
+    this.tiles3d?.setTimeOfDay(tod);
     const p = TOD[tod];
     this.headlight.intensity = p.headlights * 420;
     this.model.headMat.emissiveIntensity = 1 + p.headlights * 3;
@@ -576,7 +663,7 @@ export class WeldDerbEngine {
         this.state.vz += Math.cos(this.state.yaw) * STEP * 16;
       }
       stepVehicle(this.state, tuned, this.input, STEP);
-      wallImpact = Math.max(wallImpact, resolveVehicleCollisions(this.state, spec, this.world.collision));
+      wallImpact = Math.max(wallImpact, resolveVehicleCollisions(this.state, spec, this.collision()));
       this.acc -= STEP;
       steps++;
     }
@@ -666,6 +753,13 @@ export class WeldDerbEngine {
     this.updateDriftFx(dt);
     this.updateCamera(dt);
     this.rig.follow(this.model.root.position, this.camera);
+    this.clouds.update(this.time, this.camera, this.camera.far * 0.5);
+    this.updateTiles(dt);
+    // grounding / headlight pools / brake bloom for every car (3 draw calls)
+    this.fxCars.length = 0;
+    this.fxCars.push({ x: s.x, z: s.z, yaw: s.yaw, type: this.vehicleType, brake: s.braking || s.drifting || this.input.brake > 0 });
+    this.traffic.collectFx(this.fxCars);
+    this.vfx.update(this.fxCars);
     this.world.update(this.time, dt, s);
     this.checkpoint.update(this.time);
     this.smoke.update(dt);
@@ -694,6 +788,21 @@ export class WeldDerbEngine {
     }
   }
 
+  private updateTiles(dt: number) {
+    const t = this.tiles3d;
+    if (!t) return;
+    t.update(dt, this.state.x, this.state.z);
+    if (t.status === "active" && !this.tilesActive) {
+      this.setTilesMode(true);
+      this.showToast("🛰️ 3D Satellite ✓ — Google Photorealistic 3D Tiles");
+    } else if (t.status === "error" && !this.tilesErrorShown) {
+      this.tilesErrorShown = true;
+      this.setTilesMode(false);
+      this.showToast("3D Tiles indisponibles → Local Map");
+    }
+    if (this.tilesActive) this.shadowCatcher.position.set(this.state.x, 0.03, this.state.z);
+  }
+
   private addHeat(amount: number, msg?: string) {
     const before = Math.floor(this.heat);
     this.heat = Math.min(5.99, this.heat + amount);
@@ -711,7 +820,7 @@ export class WeldDerbEngine {
     const stars = Math.floor(this.heat);
     if (stars >= 1) {
       if (policeDist > 170 || (this.mode === "escape" && this.traffic && this.traffic.policePositions().every(p => {
-        for(let t=.1;t<1;t+=.1) if(this.world?.collision.overlaps(p.x+(s.x-p.x)*t,p.z+(s.z-p.z)*t,.2)) return true;
+        for(let t=.1;t<1;t+=.1) if(this.collision().overlaps(p.x+(s.x-p.x)*t,p.z+(s.z-p.z)*t,.2)) return true;
         return false;
       }))) {
         this.evade += dt;
@@ -814,7 +923,7 @@ export class WeldDerbEngine {
     const cz = Math.cos(this.camYaw);
     const desired = this.tmpV.set(s.x - cx * dist, height, s.z - cz * dist);
     // pull the camera in if it would clip into a building
-    const coll = this.world?.collision;
+    const coll = this.collision();
     if (coll) {
       let k = 1;
       for (let i = 0; i < 4 && coll.overlaps(desired.x, desired.z, 0.6); i++) {
@@ -917,6 +1026,8 @@ export class WeldDerbEngine {
       bloom: this.bloom,
       muted: this.opts.sound.muted,
       pixelScale: this.pixelScale,
+      tiles: this.tiles3d ? (this.tilesActive ? "active" : this.tiles3d.status === "error" ? "error" : "loading") : "off",
+      tilesCredit: this.tilesActive && this.tiles3d ? this.tiles3d.attribution : "",
     });
   }
 }

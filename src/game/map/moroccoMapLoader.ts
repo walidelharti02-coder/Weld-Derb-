@@ -61,8 +61,11 @@ export interface Projector {
 }
 
 export function makeProjector(origin: { lat: number; lon: number }): Projector {
-  const kx = 111320 * Math.cos((origin.lat * Math.PI) / 180);
-  const kz = 110574;
+  // WGS84 metres per degree at the origin latitude: keeps the local frame
+  // aligned with the ECEF/ENU frame used by Google 3D Tiles (< 1 m over 5 km).
+  const phi = (origin.lat * Math.PI) / 180;
+  const kx = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi) + 0.118 * Math.cos(5 * phi);
+  const kz = 111132.92 - 559.82 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi) - 0.0023 * Math.cos(6 * phi);
   return {
     toLocal: ([lon, lat]) => ({ x: (lon - origin.lon) * kx, z: -(lat - origin.lat) * kz }),
     toLonLat: (p) => [origin.lon + p.x / kx, origin.lat - p.z / kz],

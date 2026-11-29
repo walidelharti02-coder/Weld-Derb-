@@ -17,8 +17,10 @@ export function acquireModel(path: string, ready: (scene: THREE.Group, size: THR
         const original = node.material as THREE.MeshStandardMaterial;
         let material = materials.get(original);
         if (!material) {
+          const vehicle = path.includes("/vehicles/");
+          // vehicles: showroom clearcoat; everything else stays matte plaster
           material = new THREE.MeshPhysicalMaterial({ map: original.map, color: original.color,
-            roughness: 0.46, clearcoat: path.includes("/vehicles/") ? 0.85 : 0.1, clearcoatRoughness: 0.24 });
+            roughness: vehicle ? 0.34 : 0.46, clearcoat: vehicle ? 1.0 : 0.1, clearcoatRoughness: vehicle ? 0.08 : 0.24 });
           const building = path.match(/building-([a-n])\.glb$/);
           if (building) {
             const plaster = ["#e2a05c", "#d57c60", "#eed4aa", "#fff3de"];
@@ -26,15 +28,20 @@ export function acquireModel(path: string, ready: (scene: THREE.Group, size: THR
           }
           if (path.includes("/vehicles/")) {
             const taxi = path.endsWith("/taxi.glb");
-            material.customProgramCacheKey = () => taxi ? "taxi-palette" : "traffic-palette";
+            material.customProgramCacheKey = () => taxi ? "taxi-palette-v2" : "traffic-palette-v2";
             material.onBeforeCompile = shader => {
               // Glass occupies the blue-white strip in the Kenney vehicle atlas.
               shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
                 #include <map_fragment>
                 bool glass = diffuseColor.b > 0.98 && diffuseColor.b > diffuseColor.g && diffuseColor.g > diffuseColor.r;
                 if (glass) diffuseColor.rgb = vec3(0.008, 0.015, 0.021);
+                // neutral mid-grey atlas texels = rims, grille & trim → crisp metal accents
+                float chroma = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+                float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                bool rimLike = !glass && chroma < 0.035 && luma > 0.16 && luma < 0.75;
                 ${taxi ? "if (diffuseColor.r > 0.3 && diffuseColor.g > diffuseColor.b * 1.6 && diffuseColor.r > diffuseColor.g) diffuseColor.rgb = vec3(0.578,0.013,0.013);" : ""}
-              `).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (glass) roughnessFactor = 0.08;");
+              `).replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (glass) roughnessFactor = 0.08;\nif (rimLike) roughnessFactor = 0.2;")
+                .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (rimLike) metalnessFactor = 0.92;");
             };
           }
           materials.set(original, material);

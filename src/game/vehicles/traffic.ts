@@ -16,6 +16,7 @@ import {
   type VehicleType,
 } from "./physics";
 import { createVehicleModel, syncVehicleModel, type VehicleModel } from "./vehicleFactory";
+import type { FxCar } from "../graphics/vehicleFx";
 
 interface AiCar {
   model: VehicleModel;
@@ -198,6 +199,22 @@ export class TrafficSystem {
 
   policePositions(): { x: number; z: number }[] {
     return this.police.map((p) => ({ x: p.s.x, z: p.s.z }));
+  }
+
+  /** swap the static collider set (e.g. flat plane while Google 3D Tiles are active) */
+  setCollision(collision: CollisionWorld) {
+    this.collision = collision;
+  }
+
+  /** grounding / headlight / brake-light FX data for every visible car */
+  collectFx(out: FxCar[]) {
+    for (const c of this.cars) {
+      if (!c.active || !c.model.root.visible) continue;
+      out.push({ x: c.x, z: c.z, yaw: c.yaw, type: c.model.type, brake: c.model.brakeMat.emissiveIntensity > 2 });
+    }
+    for (const pc of this.police) {
+      out.push({ x: pc.s.x, z: pc.s.z, yaw: pc.s.yaw, type: "police", brake: pc.s.braking || pc.s.drifting });
+    }
   }
 
   trafficPositions(): { x: number; z: number }[] {

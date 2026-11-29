@@ -369,6 +369,18 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
           <div className="truncate text-[10px] opacity-70">
             {hud?.districtLabel.split(" · ")[1]} · {hud?.mapStatus}
           </div>
+          <div className="mt-1 flex items-center gap-1">
+            <span
+              data-testid="map-badge"
+              className={`rounded-full px-2 py-0.5 text-[10px] font-black tracking-wide ${
+                hud?.tiles === "active" ? "bg-emerald-500/90 text-black" : "bg-white/15 text-white/80"
+              }`}
+              title={hud?.tiles === "active" ? "Google Photorealistic 3D Tiles" : "OSM + procedural PBR"}
+            >
+              {hud?.tiles === "active" ? "3D Satellite ✓" : hud?.tiles === "loading" ? "Local Map · 3D…" : "Local Map"}
+            </span>
+            {hud?.tilesCredit ? <span className="truncate text-[9px] opacity-60">© {hud.tilesCredit}</span> : null}
+          </div>
         </div>
         <div className="pointer-events-auto flex gap-1">
           {VEHICLES.map((v) => (

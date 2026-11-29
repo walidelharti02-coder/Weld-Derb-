@@ -99,7 +99,7 @@ function getShared(): SharedMats {
   const mint = createCrate("نعناع", "#1f7a3a");
   shared = {
     tire: new THREE.MeshStandardMaterial({ color: "#151515", roughness: 0.9 }),
-    rim: new THREE.MeshStandardMaterial({ map: rim, roughness: 0.35, metalness: 0.8 }),
+    rim: new THREE.MeshStandardMaterial({ map: rim, roughness: 0.2, metalness: 1 }),
     glass: new THREE.MeshPhysicalMaterial({ color: "#0d1418", roughness: 0.05, metalness: 0.1, transmission: 0, clearcoat: 1, opacity: 0.92, transparent: true }),
     black: new THREE.MeshStandardMaterial({ color: "#1b1b1d", roughness: 0.7 }),
     chrome: new THREE.MeshStandardMaterial({ color: "#d9dce0", roughness: 0.15, metalness: 1 }),
