@@ -208,6 +208,11 @@ function MiniMap({ engine }: { engine: WeldDerbEngine | null }) {
         if (sw > 0 && sh > 0) g.drawImage(b.canvas, sx, sy, sw, sh, (sx - px) * zoom, (sy - pz) * zoom, sw * zoom, sh * zoom);
       }
       const toLocal = (x: number, z: number) => [(x - f.x) * ppm, (z - f.z) * ppm] as const;
+      if(f.route.length){
+        g.beginPath();
+        f.route.forEach((p,i)=>{const [x,y]=toLocal(p.x,p.z);if(i===0)g.moveTo(x,y);else g.lineTo(x,y);});
+        g.strokeStyle="#4ae5b9";g.lineWidth=2.5*dpr;g.lineJoin="round";g.stroke();
+      }
       g.fillStyle = "rgba(220,220,220,0.7)";
       for (const t of f.traffic) {
         const [x, y] = toLocal(t.x, t.z);
@@ -307,7 +312,7 @@ export default function GameHUD({ engine, hud, onExit }: Props) {
   const [drawer,setDrawer] = useState(false);
   const [mode,setMode] = useState("delivery");
   const [menu, setMenu] = useState(false);
-  const [steerMode, setSteerMode] = useState<"wheel" | "buttons">("wheel");
+  const [steerMode, setSteerMode] = useState<"wheel" | "buttons">("buttons");
   const [toast, setToast] = useState<string | null>(null);
   const lastToast = useRef(0);
 

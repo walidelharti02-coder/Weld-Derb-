@@ -1,7 +1,7 @@
 // "مهمة التوصيل - Livraison Derb": pickup → drop-off delivery runs across real
 // landmarks with countdown timer, combo multiplier and DH cash rewards.
 
-import type { Poi, Vec2 } from "./map/types";
+import type { Poi, Vec2, RoadGraph } from "./map/types";
 
 export type MissionPhase = "idle" | "pickup" | "dropoff" | "success" | "failed";
 
@@ -52,12 +52,17 @@ export class MissionSystem {
     this.cancel();
   }
 
+  route: Vec2[] = [];
+  private pickupRouteEnd = 0;
+
   cancel() {
+    this.route = [];
     this.phase = "idle";
     this.pickup = this.dropoff = null;
   }
 
-  start(player: Vec2) {
+  start(player: Vec2, graph?: RoadGraph, yaw = 0) {
+    this.route = [];
     if (this.pois.length < 2) return;
     // pickup: a nearby POI (prefer 150–1200 m) so the run starts quickly
     const near = this.pois.filter((p) => {
@@ -75,9 +80,36 @@ export class MissionSystem {
     const dropPool = drops.length > 0 ? drops : others;
     this.pickup = pickup;
     this.dropoff = dropPool[Math.floor(Math.random() * dropPool.length)];
+    // Give new drivers a connected first run, starting in their direction of travel.
+    if (this.deliveries === 0 && graph?.nodes.length) {
+      let node = graph.nodes.reduce((best,p,i) => dist(player,p)<dist(player,graph.nodes[best]) ? i : best,0);
+      const visited = new Set([node]);
+      const path = [graph.nodes[node]];
+      let length = 0, heading = yaw, pickupIndex = 0;
+      while (length < 500 && path.length < 100) {
+        const a = graph.nodes[node];
+        const bearing = (id:number) => Math.atan2(graph.nodes[id].x-a.x,graph.nodes[id].z-a.z);
+        const next = graph.adj[node].filter(id=>!visited.has(id)).sort((a,b)=>Math.cos(bearing(b)-heading)-Math.cos(bearing(a)-heading))[0];
+        if (next === undefined) break;
+        heading = bearing(next); node = next; visited.add(node);
+        const b = graph.nodes[node], segment = dist(a,b);
+        // Interpolate along long boulevard segments so the pickup stays nearby.
+        const steps = Math.max(1,Math.ceil(segment/45));
+        for(let i=1;i<=steps && length<500;i++){
+          path.push({x:a.x+(b.x-a.x)*i/steps,z:a.z+(b.z-a.z)*i/steps});
+          length += segment/steps;
+          if(!pickupIndex && length>=85) pickupIndex=path.length-1;
+        }
+      }
+      if(pickupIndex && length>170){
+        this.pickup={...pickup,p:path[pickupIndex],name:"Point de collecte",nameAr:"نقطة الاستلام"};
+        this.dropoff={...this.dropoff,p:path[path.length-1],name:"Point de livraison",nameAr:"نقطة التسليم"};
+        this.route=path; this.pickupRouteEnd=pickupIndex;
+      }
+    }
     this.cargo = CARGO[Math.floor(Math.random() * CARGO.length)];
     this.phase = "pickup";
-    this.timeLeft = dist(player, this.pickup.p) / 10 + 25;
+    this.timeLeft = dist(player, this.pickup.p) / 6 + 70;
     this.driftBonus = 0;
   }
 
@@ -98,21 +130,24 @@ export class MissionSystem {
     this.timeLeft -= dt;
     const target = this.phase === "pickup" ? this.pickup : this.dropoff;
     if (!target || !this.pickup || !this.dropoff) return null;
-    if (dist(player, target.p) < 11) {
+    if (dist(player, target.p) < 19) {
       if (this.phase === "pickup") {
         this.phase = "dropoff";
-        this.timeLeft = dist(this.pickup.p, this.dropoff.p) / 10.5 + 22;
+        this.route = this.route.slice(this.pickupRouteEnd);
+        this.timeLeft = dist(this.pickup.p, this.dropoff.p) / 6 + 85;
         return { type: "picked" };
       }
       const reward = Math.round((150 + Math.max(0, this.timeLeft) * 6 + this.driftBonus * 0.5) * this.combo);
       this.lastReward = reward;
       this.deliveries++;
       this.combo = Math.min(5, this.combo + 0.5);
+      this.route = [];
       this.phase = "success";
       this.resultTimer = 3.5;
       return { type: "delivered", reward };
     }
     if (this.timeLeft <= 0) {
+      this.route = [];
       this.phase = "failed";
       this.combo = 1;
       this.resultTimer = 3.5;

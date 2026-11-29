@@ -421,8 +421,10 @@ function lineArterials(roads: Road[], proj: Projector, city: CityDef, ctx: ProcC
           const cx = a.x + dirx * t - dirz * off * side;
           const cz = a.z + dirz * t + dirx * off * side;
           const p = { x: cx, z: cz };
-          if (districtCenters.some((d) => Math.hypot(d.p.x - cx, d.p.z - cz) < d.r)) continue;
-          if (blocked(ctx, p, 8, 150) || ctx.rng() < 0.18) continue;
+          const corniche = road.name === "Boulevard de la Corniche";
+          if (corniche && side < 0) continue;
+          if (!corniche && districtCenters.some((d) => Math.hypot(d.p.x - cx, d.p.z - cz) < d.r)) continue;
+          if (blocked(ctx, p, 8, corniche ? 8 : 150) || ctx.rng() < 0.18) continue;
           const levels = 2 + Math.floor(ctx.rng() * 5);
           const hx = step / 2 - 0.6;
           const hz = depth / 2;

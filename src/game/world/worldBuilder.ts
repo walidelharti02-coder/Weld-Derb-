@@ -9,6 +9,7 @@ import { addSidewalkCafes } from "./cafes";
 import { createOcean, createShoreFoam } from "../graphics/ocean";
 import { applyWetAsphalt, createWetUniforms, setWetTimeOfDay, WET_LAMPS } from "../graphics/wetAsphalt";
 import { pointInPolygon } from "../math";
+import { createBeach } from "../graphics/beach";
 import { acquireModel } from "../graphics/models";
 import { TOD } from "../graphics/lighting";
 import type { TextureLibrary } from "../graphics/pbrTextures";
@@ -131,6 +132,16 @@ function addBuilding(gg: GroupedGeometry, b: Building, rng: () => number) {
     const yBase = shop ? GROUND_FLOOR : 0;
     if (shop) gg.wall(G_SHOP, a.x, a.z, c.x, c.z, 0, GROUND_FLOOR, cum / SHOP_TILE_U + shopOffset, (cum + len) / SHOP_TILE_U + shopOffset, 0, 1, n);
     gg.wall(fg, a.x, a.z, c.x, c.z, yBase, h, cum / FACADE_TILE_U + facadeOffset, (cum + len) / FACADE_TILE_U + facadeOffset, yBase / FLOOR_TILE_V, h / FLOOR_TILE_V, n);
+    // Tiled canopies break up the street silhouette and shade commercial doors.
+    if (shop && len > 6 && len < 40) {
+      const awning = (fraction: number, depth: number) => [
+        a.x+(c.x-a.x)*fraction+n[0]*depth, GROUND_FLOOR-.32*depth, a.z+(c.z-a.z)*fraction+n[2]*depth
+      ];
+      const l=awning(.08,0), r=awning(.92,0), lf=awning(.08,1.45), rf=awning(.92,1.45);
+      gg.tri(G_TILES,l,r,rf,[0,0],[len/4,0],[len/4,1]);
+      gg.tri(G_TILES,l,rf,lf,[0,0],[len/4,1],[0,1]);
+      gg.wall(G_TILES,lf[0],lf[2],rf[0],rf[2],lf[1]-.15,lf[1],0,len/4,0,0.15,n);
+    }
     cum += len;
   }
   // roof
@@ -339,8 +350,10 @@ export function buildWorld(map: GameMap, lib: TextureLibrary, quality: QualityPr
   if (map.cornicheShore.length > 1) {
     const shore = map.cornicheShore;
     const sand = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
-    ribbon(sand, shore, 1.5, -15, 0.15, 12);
-    group.add(new THREE.Mesh(tr.g(ribbonGeometry(sand)), tr.m(new THREE.MeshStandardMaterial({ color: "#e9cf99", roughness: 0.94 }))));
+    ribbon(sand, shore, 6, -15, 0.15, 12);
+    const beach = createBeach();
+    group.add(new THREE.Mesh(tr.g(ribbonGeometry(sand)), tr.m(beach.material)));
+    animated.push(t => { beach.time.value = t; });
     const wall = new THREE.InstancedMesh(tr.g(new THREE.BoxGeometry()), tr.m(new THREE.MeshStandardMaterial({ color: "#e2dbc7" })), shore.length - 1);
     const transform = new THREE.Object3D();
     shore.slice(1).forEach((end, index) => {

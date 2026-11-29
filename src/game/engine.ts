@@ -19,6 +19,7 @@ import {
   resolveVehicleCollisions,
   stepVehicle,
   VEHICLE_SPECS,
+  HANDLING,
   type ControlInput,
   type PlayerVehicleType,
   type VehicleState,
@@ -75,6 +76,7 @@ export interface HudState {
 }
 
 export interface MinimapFrame {
+  route: {x:number; z:number}[];
   base: { canvas: HTMLCanvasElement; scale: number; minX: number; minZ: number } | null;
   x: number;
   z: number;
@@ -169,6 +171,11 @@ export class WeldDerbEngine {
     this.garage.cash = this.cash;
     try { localStorage.setItem("weldderb:garage", JSON.stringify(this.garage)); } catch {}
   }
+  enableTestFunds() {
+    this.cash = 999_999;
+    this.saveGarage();
+  }
+
   buyUpgrade(key: Upgrade) {
     const level = this.garage.levels[key];
     const cost = 150 * (level + 1);
@@ -362,7 +369,10 @@ export class WeldDerbEngine {
     this.loadCity(cityId);
   }
 
+  private pendingStreetMap: GameMap | null = null;
+
   private loadCity(cityId: CityId) {
+    this.pendingStreetMap = null;
     this.osmAbort?.abort();
     this.loading = true;
     this.mapStatus = "Carte instantanée…";
@@ -381,7 +391,9 @@ export class WeldDerbEngine {
     void loadOsmMap(cityId, { maxBuildings: this.profile.maxBuildings }, abort.signal).then(({ map: osmMap, status }) => {
       if (abort.signal.aborted || this.disposed || this.cityId !== cityId) return;
       this.mapStatus = OSM_STATUS_TEXT[status];
-      if (osmMap) {
+      if (osmMap && (this.mission.phase === "pickup" || this.mission.phase === "dropoff")) {
+        this.pendingStreetMap = osmMap;
+      } else if (osmMap) {
         this.installMap(osmMap, false);
         this.showToast("🛰️ OSM: الزناقي الحقيقية تحملات — Rues réelles chargées");
       }
@@ -526,7 +538,7 @@ export class WeldDerbEngine {
     this.attachPlayerModel();
     this.model.headMat.emissiveIntensity = 1 + TOD[this.tod].headlights * 3;
     this.opts.sound.setVehicle(type);
-    this.showToast(`🔑 ${VEHICLE_SPECS[type].labelAr} — ${VEHICLE_SPECS[type].label}`);
+    this.showToast(HANDLING[type].tip);
   }
 
   private attachPlayerModel() {
@@ -558,7 +570,7 @@ export class WeldDerbEngine {
   startMission() {
     if (this.mission.phase === "pickup" || this.mission.phase === "dropoff") return;
     this.mode = "delivery";
-    this.mission.start({ x: this.state.x, z: this.state.z });
+    this.mission.start(this.state, this.map?.graph, this.state.yaw);
     this.opts.sound.chime("star");
     const v = this.mission.view({ x: this.state.x, z: this.state.z });
     this.showToast(`📦 مهمة التوصيل: ${v.cargoAr} — جيب من ${v.targetNameAr}`);
@@ -583,6 +595,7 @@ export class WeldDerbEngine {
       z: this.state.z,
       yaw: this.state.yaw,
       target: v.target,
+      route: this.mission.route,
       police: this.traffic?.policePositions() ?? [],
       traffic: this.traffic?.trafficPositions() ?? [],
     };
@@ -648,6 +661,10 @@ export class WeldDerbEngine {
     this.time += dt;
     if (!this.map || !this.world || !this.traffic) return;
 
+    if (this.pendingStreetMap && this.mission.phase === "idle") {
+      this.installMap(this.pendingStreetMap, false);
+      this.pendingStreetMap = null;
+    }
     this.readInput(dt);
     const spec = VEHICLE_SPECS[this.vehicleType];
     const tuned = { ...spec, accel: spec.accel * (1 + this.garage.levels.Turbo * .12),

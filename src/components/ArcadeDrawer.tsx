@@ -61,6 +61,7 @@ export default function ArcadeDrawer({
       </nav>
       {page === "garage" ? (
         <>
+          <button onClick={() => engine.enableTestFunds()}>وضع التجربة (999,999 DH)</button>
           <h3>الموطور</h3>
           <div>
             {(["taxi", "sedan", "triporteur", "police", "c90"] as const).map(

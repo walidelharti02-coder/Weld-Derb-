@@ -50,19 +50,19 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
   },
   triporteur: {
     type: "triporteur", label: "Triporteur", labelAr: "طريبورتور", maxSpeed: 24, accel: 5.2, brake: 10, reverseMax: 4,
-    maxSteer: 0.52, wheelBase: 1.95, grip: 5.2, driftGrip: 0.85, yawResponse: 6.5, drag: 0.0026,
+    maxSteer: 0.52, wheelBase: 1.95, grip: 8.2, driftGrip: 2.7, yawResponse: 6.5, drag: 0.0026,
     circles: [{ off: 0.9, r: 0.7 }, { off: -0.7, r: 0.85 }], bike: false, rpmIdle: 1100, rpmMax: 7200, gears: 4,
     rollFactor: 0.028, pitchFactor: 0.016, mass: 0.8,
   },
   sedan: {
-    type: "sedan", label: "Grand Taxi", labelAr: "طاكسي كبير", maxSpeed: 38, accel: 6, brake: 14, reverseMax: 6,
-    maxSteer: 0.5, wheelBase: 2.8, grip: 8, driftGrip: 1.6, yawResponse: 6.5, drag: 0.0012,
+    type: "sedan", label: "Sports Sedan", labelAr: "طوموبيل سبور", maxSpeed: 49, accel: 9.5, brake: 14, reverseMax: 6,
+    maxSteer: 0.5, wheelBase: 2.8, grip: 9, driftGrip: 0.85, yawResponse: 6.5, drag: 0.0012,
     circles: [{ off: 1.35, r: 1.0 }, { off: -1.35, r: 1.0 }], bike: false, rpmIdle: 750, rpmMax: 5200, gears: 4,
     rollFactor: 0.014, pitchFactor: 0.009, mass: 1.2,
   },
   police: {
     type: "police", label: "Police", labelAr: "البوليس", maxSpeed: 46, accel: 8.4, brake: 17, reverseMax: 8,
-    maxSteer: 0.55, wheelBase: 2.6, grip: 9.5, driftGrip: 2.2, yawResponse: 8, drag: 0.0011,
+    maxSteer: 0.55, wheelBase: 2.6, grip: 13, driftGrip: 2.8, yawResponse: 8, drag: 0.0011,
     circles: [{ off: 1.25, r: 1.0 }, { off: -1.25, r: 1.0 }], bike: false, rpmIdle: 800, rpmMax: 6400, gears: 5,
     rollFactor: 0.012, pitchFactor: 0.008, mass: 1.3,
   },
@@ -109,6 +109,15 @@ export function createVehicleState(x: number, z: number, yaw: number): VehicleSt
   };
 }
 
+// Cornering budgets in m/s² bound yaw at speed while preserving tight parking turns.
+export const HANDLING = {
+  c90: { turn: 13, steerRate: 13, drift: 1.10, tip: "الموطور خفيف، دور بلمسة قصيرة." },
+  taxi: { turn: 9, steerRate: 7, drift: 1.18, tip: "الطاكسي ثابت، نقص الغاز قبل الدورة." },
+  triporteur: { turn: 6.4, steerRate: 5, drift: 1.06, tip: "التريبورتور تقيل، دخل للدورة بشوية ووسّعها." },
+  sedan: { turn: 11.5, steerRate: 9, drift: 1.78, tip: "السبور كتزلق بسهولة، شدّ دريفت فالدورة." },
+  police: { turn: 13.8, steerRate: 10, drift: 1.28, tip: "البوليس كيشدّ الطريق، فريني متأخر وعاود سرّع." },
+};
+
 export function stepVehicle(s: VehicleState, spec: VehicleSpec, input: ControlInput, dt: number): void {
   let fx = Math.sin(s.yaw);
   let fz = Math.cos(s.yaw);
@@ -120,8 +129,10 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, input: ControlIn
   // --- steering (speed sensitive)
   const speedAbs = Math.abs(vLong);
   const steerLimit = spec.maxSteer / (1 + speedAbs / (spec.bike ? 20 : 26));
-  const steerTarget = clamp(input.steer, -1, 1) * steerLimit;
-  s.steer += (steerTarget - s.steer) * Math.min(1, dt * 9);
+  const handling = HANDLING[spec.type];
+  const steerInput = clamp(input.steer, -1, 1);
+  const steerTarget = steerInput * (0.55 + 0.45 * Math.abs(steerInput)) * steerLimit;
+  s.steer += (steerTarget - s.steer) * Math.min(1, dt * handling.steerRate);
 
   // --- longitudinal
   let a = 0;
@@ -157,7 +168,9 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, input: ControlIn
   // --- yaw
   const sliding = input.drift || input.handbrake;
   let yawTarget = (-vLong * Math.tan(s.steer)) / spec.wheelBase;
-  if (sliding && speedAbs > 4) yawTarget *= spec.bike ? 1.25 : 1.55;
+  const turnBudget = handling.turn * (sliding ? handling.drift : 1);
+  const yawLimit = turnBudget / Math.max(5, speedAbs);
+  yawTarget = clamp(yawTarget, -yawLimit, yawLimit);
   const resp = sliding ? spec.yawResponse * 1.4 : spec.yawResponse;
   s.yawRate += (yawTarget - s.yawRate) * Math.min(1, resp * dt);
   if (speedAbs < 0.3) s.yawRate *= 0.8;
